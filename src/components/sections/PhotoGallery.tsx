@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Folder, Camera, Images, ChevronRight } from 'lucide-react';
 import { supabase, PhotoAlbum } from '../../lib/supabase';
+import { getAlbumPath } from '../../lib/albumLinks';
 
 interface PhotoGalleryProps {
   onNavigateToFullGallery: () => void;
@@ -34,86 +35,14 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({ onNavigateToFullGall
 
       if (albumsError) throw albumsError;
 
-      if (albumsData && albumsData.length > 0) {
-        const albumsWithCount = albumsData.map(album => {
-          const counts = album.photos as Array<{ count?: number }> | null;
-          return {
-            ...album,
-            photoCount: counts?.[0]?.count || 0
-          };
-        });
-        setAlbums(albumsWithCount);
-      } else {
-        const defaultAlbums: AlbumWithCount[] = [
-          {
-            id: '1',
-            name: 'Celebrações & Missas',
-            description: 'Momentos de oração e fé da comunidade paroquial',
-            cover_image_url: 'https://images.pexels.com/photos/8468459/pexels-photo-8468459.jpeg?auto=compress&cs=tinysrgb&w=800',
-            cloudinary_public_id: null,
-            is_active: true,
-            order_index: 1,
-            slug: 'celebracoes-e-missas',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            photoCount: 24
-          },
-          {
-            id: '2',
-            name: 'Vida em Comunidade',
-            description: 'Encontros de pastorais, jovens e famílias',
-            cover_image_url: 'https://images.pexels.com/photos/7220900/pexels-photo-7220900.jpeg?auto=compress&cs=tinysrgb&w=800',
-            cloudinary_public_id: null,
-            is_active: true,
-            order_index: 2,
-            slug: 'vida-em-comunidade',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            photoCount: 18
-          },
-          {
-            id: '3',
-            name: 'Festas & Jubileu',
-            description: 'Comemorações e festividades de nossa paróquia',
-            cover_image_url: 'https://images.pexels.com/photos/6608313/pexels-photo-6608313.jpeg?auto=compress&cs=tinysrgb&w=800',
-            cloudinary_public_id: null,
-            is_active: true,
-            order_index: 3,
-            slug: 'festas-e-jubileu',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            photoCount: 32
-          },
-          {
-            id: '4',
-            name: 'Ações de Solidariedade',
-            description: 'Nossa missão e caridade cristã',
-            cover_image_url: 'https://images.pexels.com/photos/8468456/pexels-photo-8468456.jpeg?auto=compress&cs=tinysrgb&w=800',
-            cloudinary_public_id: null,
-            is_active: true,
-            order_index: 4,
-            slug: 'acoes-de-solidariedade',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            photoCount: 15
-          }
-        ];
-        setAlbums(defaultAlbums);
-      }
+      setAlbums((albumsData || []).map(({ photos, ...album }) => ({
+        ...album,
+        photoCount: photos?.[0]?.count ?? 0,
+      })));
     } catch (error) {
       console.error('Error fetching albums:', error);
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleAlbumClick = (album: AlbumWithCount) => {
-    if (album.slug) {
-      window.history.pushState(null, '', `/album/${album.slug}`);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      onNavigateToFullGallery();
     }
   };
 
@@ -156,18 +85,13 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({ onNavigateToFullGall
         {/* Albums Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6">
           {albums.slice(0, 3).map((album, index) => (
-            <motion.article
+            <motion.a
               key={album.id}
+              href={getAlbumPath(album)}
               initial={{ opacity: 0, y: 15 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.35, delay: index * 0.05 }}
-              onClick={() => handleAlbumClick(album)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') handleAlbumClick(album);
-              }}
-              role="link"
-              tabIndex={0}
               className="group overflow-hidden rounded-xl border border-stone-200 bg-white shadow-[0_8px_30px_rgba(36,4,4,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-[#c5a059]/70 hover:shadow-[0_16px_40px_rgba(36,4,4,0.12)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8f6d25]"
             >
               <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
@@ -204,7 +128,7 @@ export const PhotoGallery: React.FC<PhotoGalleryProps> = ({ onNavigateToFullGall
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </div>
               </div>
-            </motion.article>
+            </motion.a>
           ))}
         </div>
       </div>

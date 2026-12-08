@@ -1,3 +1,5 @@
+import { getAlbumPath, isAlbumId, readAlbumAddress } from '../src/lib/albumLinks';
+
 export interface Env {
   ASSETS: Fetcher;
   SUPABASE_URL?: string;
@@ -115,7 +117,7 @@ async function handleSitemap(env: Env, requestUrl: string): Promise<Response> {
 
   const [blogPosts, albums, announcements, programs] = await Promise.all([
     fetchSupabase('blog_posts?is_published=eq.true&select=slug,updated_at', env),
-    fetchSupabase('photo_albums?is_active=eq.true&select=slug,updated_at', env),
+    fetchSupabase('photo_albums?is_active=eq.true&select=id,slug,updated_at', env),
     fetchSupabase('parish_announcements?is_published=eq.true&select=slug,updated_at', env),
     fetchSupabase('programs?is_active=eq.true&select=slug,updated_at', env),
   ]);
@@ -147,8 +149,8 @@ async function handleSitemap(env: Env, requestUrl: string): Promise<Response> {
   }
   if (Array.isArray(albums)) {
     for (const a of albums) {
-      if (a && a.slug) {
-        xml += '<url><loc>' + baseUrl + '/album/' + a.slug + '</loc><lastmod>' + (a.updated_at ? a.updated_at.split('T')[0] : today) + '</lastmod><priority>0.7</priority></url>';
+      if (a?.id) {
+        xml += '<url><loc>' + escapeHtml(baseUrl + getAlbumPath(a)) + '</loc><lastmod>' + (a.updated_at ? a.updated_at.split('T')[0] : today) + '</lastmod><priority>0.7</priority></url>';
       }
     }
   }
@@ -218,9 +220,19 @@ export default {
         }
       }
 
-      if (pathname.startsWith('/album/') || pathname.startsWith('/albuns/')) {
-        const slug = pathname.replace(/^\/albu(m|ns)\//, '').split('/')[0];
-        const data = await fetchSupabase('photo_albums?slug=eq.' + slug + '&is_active=eq.true&select=*', env);
+      const albumAddress = readAlbumAddress(pathname);
+      if (albumAddress) {
+        const fetchAlbum = (column: 'slug' | 'id') => {
+          const params = new URLSearchParams({
+            [column]: 'eq.' + albumAddress,
+            is_active: 'eq.true',
+            select: 'id,slug,name,description,cover_image_url',
+            limit: '1',
+          });
+          return fetchSupabase('photo_albums?' + params, env);
+        };
+        let data = await fetchAlbum('slug');
+        if (!data?.length && isAlbumId(albumAddress)) data = await fetchAlbum('id');
         if (data && data.length > 0) {
           const a = data[0];
           return new Response(
@@ -228,7 +240,7 @@ export default {
               title: a.name + ' | Fotos - ' + SITE_NAME,
               description: truncate(stripHtml(a.description || 'Confira as fotos deste álbum.'), 160),
               image: a.cover_image_url || DEFAULT_IMAGE,
-              url: baseUrl + '/album/' + slug,
+              url: baseUrl + getAlbumPath(a),
               type: 'album',
             }),
             { headers: { 'Content-Type': 'text/html; charset=utf-8' } }

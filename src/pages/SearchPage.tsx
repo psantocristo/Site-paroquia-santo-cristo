@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Search, ArrowLeft, Folder, User, FileText, Megaphone, Calendar, Loader, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { getAnnouncementPath, orderAnnouncements } from '../lib/announcements';
+import { getAlbumPath } from '../lib/albumLinks';
 import { z } from 'zod';
 import { SEO } from '../components/ui/SEO';
 
@@ -78,7 +79,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({ onBack }) => {
             title: album.name,
             description: album.description || undefined,
             slug: album.slug || undefined,
-            url: album.slug ? `#album/${album.slug}` : '#photos',
+            url: getAlbumPath(album),
             image: album.cover_image_url || undefined
           });
         });

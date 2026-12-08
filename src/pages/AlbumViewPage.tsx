@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, X, ChevronLeft, ChevronRight, Loader, Images, Calendar, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { ArrowLeft, X, ChevronLeft, ChevronRight, Loader, Images, Calendar, ZoomIn, ZoomOut, RotateCcw, Link2 } from 'lucide-react';
 import { supabase, PhotoAlbum, Photo } from '../lib/supabase';
 import toast from 'react-hot-toast';
 import { SEO } from '../components/ui/SEO';
+import { getAlbumPath, isAlbumId } from '../lib/albumLinks';
 
 interface AlbumViewPageProps {
   slug: string;
@@ -21,48 +22,49 @@ export const AlbumViewPage: React.FC<AlbumViewPageProps> = ({ slug, onBack }) =>
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [slideDirection, setSlideDirection] = useState<'left' | 'right'>('right');
+  const [copyFallback, setCopyFallback] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    fetchAlbumAndPhotos();
-  }, [slug]);
+    let active = true;
+    const fetchAlbumAndPhotos = async () => {
+      try {
+        setLoading(true);
 
-  const fetchAlbumAndPhotos = async () => {
-    try {
-      setLoading(true);
+        const query = () => supabase.from('photo_albums').select('*').eq('is_active', true);
+        let { data: albumData, error: albumError } = await query().eq('slug', slug).maybeSingle();
+        if (!albumData && !albumError && isAlbumId(slug)) {
+          ({ data: albumData, error: albumError } = await query().eq('id', slug).maybeSingle());
+        }
 
-      const { data: albumData, error: albumError } = await supabase
-        .from('photo_albums')
-        .select('*')
-        .eq('slug', slug)
-        .eq('is_active', true)
-        .maybeSingle();
+        if (!active) return;
+        if (albumError) throw albumError;
+        if (!albumData) return;
+        setAlbum(albumData);
+        const canonicalPath = getAlbumPath(albumData);
+        if (window.location.pathname !== canonicalPath || window.location.hash.startsWith('#album/')) {
+          window.history.replaceState(window.history.state, '', canonicalPath + window.location.search);
+        }
 
-      if (albumError) throw albumError;
+        const { data: photosData, error: photosError } = await supabase
+          .from('photos')
+          .select('*')
+          .eq('album_id', albumData.id)
+          .order('created_at', { ascending: false });
 
-      if (!albumData) {
-        toast.error('Álbum não encontrado');
-        onBack();
-        return;
+        if (photosError) throw photosError;
+        if (active) setPhotos(photosData || []);
+      } catch (error) {
+        if (!active) return;
+        console.error('Error fetching album:', error);
+        setLoadError(true);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setAlbum(albumData);
-
-      const { data: photosData, error: photosError } = await supabase
-        .from('photos')
-        .select('*')
-        .eq('album_id', albumData.id)
-        .order('created_at', { ascending: false });
-
-      if (photosError) throw photosError;
-      setPhotos(photosData || []);
-    } catch (error) {
-      console.error('Error fetching album:', error);
-      toast.error('Erro ao carregar álbum');
-      onBack();
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+    void fetchAlbumAndPhotos();
+    return () => { active = false; };
+  }, [slug]);
 
   const handlePrevPhoto = useCallback(() => {
     if (selectedPhotoIndex !== null && selectedPhotoIndex > 0) {
@@ -154,9 +156,25 @@ export const AlbumViewPage: React.FC<AlbumViewPageProps> = ({ slug, onBack }) =>
     );
   }
 
-  if (!album) {
-    return null;
+  if (!album || loadError) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 px-4 pb-12 pt-24">
+        <h1 className="text-2xl font-bold">{loadError ? 'Não foi possível carregar o álbum' : 'Álbum não encontrado'}</h1>
+        <a className="text-red-800 underline" href="/albuns">Ver todos os álbuns</a>
+      </div>
+    );
   }
+
+  const albumPath = getAlbumPath(album);
+  const albumUrl = new URL(albumPath, window.location.origin).href;
+  const copyAlbumLink = async () => {
+    try {
+      await navigator.clipboard.writeText(albumUrl);
+      toast.success('Link do álbum copiado!');
+    } catch {
+      setCopyFallback(true);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 pb-20 pt-14 sm:pt-16">
@@ -164,7 +182,7 @@ export const AlbumViewPage: React.FC<AlbumViewPageProps> = ({ slug, onBack }) =>
         title={`${album.name} | Galeria de Fotos`}
         description={album.description || `Veja as fotos do álbum ${album.name}`}
         image={album.cover_image_url || 'https://paroquiasantocristo.com.br/capa.webp'}
-        url={`https://paroquiasantocristo.com.br/album/${slug}`}
+        url={`https://paroquiasantocristo.com.br${albumPath}`}
         type="website"
       />
 
@@ -178,13 +196,22 @@ export const AlbumViewPage: React.FC<AlbumViewPageProps> = ({ slug, onBack }) =>
         <div className="absolute inset-0 bg-gradient-to-t from-gray-900 via-gray-900/60 to-gray-900/30" />
         
         {/* Botão voltar flutuante no topo */}
-        <div className="absolute top-4 sm:top-6 left-4 sm:left-6 z-10">
+        <div className="absolute top-4 sm:top-6 left-4 right-4 sm:left-6 sm:right-6 z-10 flex flex-wrap justify-between gap-2">
           <button
+            type="button"
             onClick={onBack}
             className="flex items-center gap-2 px-3 py-2 bg-black/40 backdrop-blur-sm text-white rounded-full hover:bg-black/60 transition-colors text-sm font-medium"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span className="hidden sm:inline">Voltar</span>
+            <span>Álbuns</span>
+          </button>
+          <button
+            type="button"
+            onClick={copyAlbumLink}
+            className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-2 text-sm font-medium text-white hover:bg-black/80"
+          >
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            Copiar link do álbum
           </button>
         </div>
         
@@ -222,6 +249,13 @@ export const AlbumViewPage: React.FC<AlbumViewPageProps> = ({ slug, onBack }) =>
 
       {/* Grid de fotos */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {copyFallback && (
+          <label className="mb-6 block max-w-2xl text-sm font-medium">
+            Copie o endereço do álbum:
+            <input readOnly value={albumUrl} onFocus={event => event.target.select()}
+              className="mt-2 block w-full rounded-md border border-stone-300 bg-white p-2" />
+          </label>
+        )}
         {album.description && (
           <motion.p
             initial={{ opacity: 0 }}

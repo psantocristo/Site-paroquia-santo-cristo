@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, Folder, User, FileText, Megaphone, Calendar, Loader } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { getAnnouncementPath, orderAnnouncements } from '../../lib/announcements';
+import { getAlbumPath } from '../../lib/albumLinks';
 import { z } from 'zod';
 
 interface SearchModalProps {
@@ -91,7 +92,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
             title: album.name,
             description: album.description || undefined,
             slug: album.slug || undefined,
-            url: album.slug ? `#album/${album.slug}` : '#photos',
+            url: getAlbumPath(album),
             image: album.cover_image_url || undefined
           });
         });

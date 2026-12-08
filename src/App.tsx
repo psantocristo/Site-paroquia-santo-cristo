@@ -15,6 +15,7 @@ import { CookieConsent } from './components/ui/CookieConsent';
 import type { Session } from '@supabase/supabase-js';
 import { flushSync } from 'react-dom';
 import { runViewTransition } from './utils/viewTransition';
+import { readAlbumAddress } from './lib/albumLinks';
 
 // Lazy load all non-critical homepage sections
 const HistorySection = React.lazy(() => import('./components/sections/HistorySection').then(m => ({ default: m.HistorySection })));
@@ -100,7 +101,9 @@ function parseCurrentRoute(): AppRoute {
   if (path === '/programacoes') return { type: 'programs' };
   if (path === '/pastorais') return { type: 'pastorals' };
   if (path === '/celebracoes') return { type: 'celebrations' };
-  if (path === '/albuns' || path === '/fotos') return { type: 'albums' };
+  const albumAddress = readAlbumAddress(pathname, hash);
+  if (albumAddress) return { type: 'album', slug: albumAddress };
+  if (path === '/albuns' || path === '/album' || path === '/fotos') return { type: 'albums' };
   if (path === '/avisos') return { type: 'announcements' };
   if (path === '/documentacoes') return { type: 'documentacoes' };
   if (path === '/galeria-dos-padres' || path === '/galeria-de-padres') return { type: 'priests-gallery' };
@@ -112,10 +115,6 @@ function parseCurrentRoute(): AppRoute {
     const slug = path.replace('/blog/', '').split('/')[0];
     return slug ? { type: 'blog', slug } : { type: 'not-found' };
   }
-  if (path.startsWith('/album/') || path.startsWith('/albuns/')) {
-    const slug = path.replace(/^\/albu(m|ns)\//, '').split('/')[0];
-    return slug ? { type: 'album', slug } : { type: 'not-found' };
-  }
   if (path.startsWith('/programacao/')) {
     const slug = path.replace('/programacao/', '').split('/')[0];
     return slug ? { type: 'program', slug } : { type: 'not-found' };
@@ -124,10 +123,6 @@ function parseCurrentRoute(): AppRoute {
   if (hash.startsWith('#post/')) {
     const slug = hash.replace('#post/', '');
     return { type: 'blog', slug };
-  }
-  if (hash.startsWith('#album/')) {
-    const slug = hash.replace('#album/', '');
-    return { type: 'album', slug };
   }
 
   // Root or section hash
@@ -408,10 +403,9 @@ function App() {
       case 'album':
         return (
           <AlbumViewPage
+            key={route.slug}
             slug={route.slug}
-            onBack={() => {
-              window.history.back();
-            }}
+            onBack={() => navigateTo('/albuns')}
           />
         );
 
