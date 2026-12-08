@@ -75,8 +75,22 @@ export type AppRoute =
 
 // Parser function to convert pathname & hash into a single atomic route
 function parseCurrentRoute(): AppRoute {
-  const path = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
+  const pathname = window.location.pathname.replace(/\/$/, '') || '/';
+  const path = pathname.toLowerCase();
   const hash = window.location.hash;
+
+  const announcementAddress = (path.startsWith('/aviso/') || path.startsWith('/avisos/'))
+    ? pathname.split('/')[2]
+    : hash.startsWith('#avisos/') && (path === '/' || path === '/avisos')
+      ? hash.slice('#avisos/'.length)
+      : undefined;
+  if (announcementAddress) {
+    try {
+      return { type: 'announcement', slug: decodeURIComponent(announcementAddress) };
+    } catch {
+      return { type: 'not-found' };
+    }
+  }
 
   if (path === '/admin') return { type: 'admin' };
   if (path === '/login') return { type: 'login' };
@@ -101,10 +115,6 @@ function parseCurrentRoute(): AppRoute {
   if (path.startsWith('/album/') || path.startsWith('/albuns/')) {
     const slug = path.replace(/^\/albu(m|ns)\//, '').split('/')[0];
     return slug ? { type: 'album', slug } : { type: 'not-found' };
-  }
-  if (path.startsWith('/aviso/') || path.startsWith('/avisos/')) {
-    const slug = path.replace(/^\/aviso(s)?\//, '').split('/')[0];
-    return slug ? { type: 'announcement', slug } : { type: 'not-found' };
   }
   if (path.startsWith('/programacao/')) {
     const slug = path.replace('/programacao/', '').split('/')[0];
@@ -412,9 +422,7 @@ function App() {
         return (
           <AnnouncementViewPage
             slug={route.slug}
-            onBack={() => {
-              window.history.back();
-            }}
+            onBack={() => navigateTo('avisos')}
           />
         );
 

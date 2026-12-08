@@ -2,44 +2,46 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, CreditCard as Edit, Trash2, Save, X, Calendar, Megaphone, Bell, Image } from 'lucide-react';
+import { Plus, Pencil as Edit, Trash2, Save, X, Calendar, Megaphone, Bell, Image } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { FileUpload } from '../ui/FileUpload';
 import { supabase, ParishAnnouncement } from '../../lib/supabase';
+import { formatAnnouncementDate, generateAnnouncementSlug, getAnnouncementPath, getPublicationDate, normalizeAnnouncement, orderAnnouncements } from '../../lib/announcements';
 import toast from 'react-hot-toast';
-
-// Função auxiliar para gerar o slug (pode ser colocada em um utilitário, se preferir)
-const generateSlug = (title: string): string => {
-  if (!title) return '';
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, '') // Remove caracteres especiais, mas mantém espaços e hífens
-    .replace(/[\s_-]+/g, '-') // Substitui espaços e múltiplos hífens por um único hífen
-    .replace(/^-+|-+$/g, ''); // Remove hífens do início e do fim
-};
 
 export const AnnouncementManager: React.FC = () => {
   const [announcements, setAnnouncements] = useState<ParishAnnouncement[]>([]);
   const [editingAnnouncement, setEditingAnnouncement] = useState<ParishAnnouncement | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const originalSlug = announcements.find(a => a.id === editingAnnouncement?.id)?.slug;
+  const enteredSlug = editingAnnouncement?.slug?.trim();
+  const previewSlug = enteredSlug && enteredSlug === originalSlug
+    ? enteredSlug
+    : generateAnnouncementSlug(enteredSlug || editingAnnouncement?.title || '');
 
   useEffect(() => {
     fetchAnnouncements();
   }, []);
 
   const fetchAnnouncements = async () => {
+    setIsLoading(true);
+    setLoadError(false);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await orderAnnouncements(supabase
         .from('parish_announcements')
-        .select('*')
-        .order('event_date', { ascending: false });
+        .select('*'));
 
       if (error) throw error;
-      if (data) setAnnouncements(data as ParishAnnouncement[]);
+      setAnnouncements((data || []).map(normalizeAnnouncement));
     } catch (error) {
       console.error('Error fetching announcements:', error);
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -61,22 +63,6 @@ export const AnnouncementManager: React.FC = () => {
     setIsCreating(true);
   };
   
-  // NOVO: Função para gerenciar a mudança de título e preencher o slug
-  const handleTitleChange = (newTitle: string) => {
-    setEditingAnnouncement(prev => {
-      if (!prev) return null;
-      
-      const newSlug = generateSlug(newTitle);
-      
-      return { 
-        ...prev, 
-        title: newTitle,
-        // Preenche o slug automaticamente, mantendo o slug existente se já foi customizado
-        slug: prev.slug || !prev.id ? newSlug : prev.slug
-      };
-    });
-  };
-
   const handleFlyerUpload = async (result: { publicId: string; url: string; secureUrl: string }) => {
     setEditingAnnouncement(prev => prev ? {
       ...prev,
@@ -85,54 +71,64 @@ export const AnnouncementManager: React.FC = () => {
   };
 
   const handleSaveAnnouncement = async () => {
-    if (!editingAnnouncement || !editingAnnouncement.title || !editingAnnouncement.content) {
+    if (isSaving || !editingAnnouncement) return;
+    if (!editingAnnouncement.title.trim() || !editingAnnouncement.content.trim()) {
       toast.error('Preencha título e conteúdo');
       return;
     }
     
-    // NOVO: Garante que um slug final exista antes de salvar
-    const finalSlug = editingAnnouncement.slug || generateSlug(editingAnnouncement.title);
+    const finalSlug = previewSlug;
+    if (!finalSlug) {
+      toast.error('Informe um endereço com letras ou números para o aviso.');
+      return;
+    }
 
+    setIsSaving(true);
     try {
       const announcementData = {
         type: editingAnnouncement.type,
-        title: editingAnnouncement.title,
+        title: editingAnnouncement.title.trim(),
         content: editingAnnouncement.content,
         event_date: editingAnnouncement.event_date,
         flyer_url: editingAnnouncement.flyer_url,
         whatsapp_contact: editingAnnouncement.whatsapp_contact,
         is_published: editingAnnouncement.is_published,
-        slug: finalSlug, // <-- INCLUI O SLUG NO OBJETO DE DADOS
+        slug: finalSlug,
         updated_at: new Date().toISOString()
       };
 
       if (isCreating) {
-        const { data, error } = await supabase
+        const { error } = await supabase
           .from('parish_announcements')
           .insert([announcementData])
           .select()
           .single();
 
         if (error) throw error;
-        setAnnouncements(prev => [data as ParishAnnouncement, ...prev]);
       } else {
         const { error } = await supabase
           .from('parish_announcements')
           .update(announcementData)
-          .eq('id', editingAnnouncement.id);
+          .eq('id', editingAnnouncement.id)
+          .select('id')
+          .single();
 
         if (error) throw error;
-        setAnnouncements(prev => prev.map(a =>
-          a.id === editingAnnouncement.id ? { ...editingAnnouncement, ...announcementData } : a
-        ));
       }
 
       setEditingAnnouncement(null);
       setIsCreating(false);
       toast.success('Salvo com sucesso!');
+      await fetchAnnouncements();
     } catch (error) {
       console.error('Error saving announcement:', error);
-      toast.error('Erro ao salvar');
+      toast.error(
+        typeof error === 'object' && error !== null && 'code' in error && error.code === '23505'
+          ? 'Já existe um aviso com esse endereço. Escolha outro.'
+          : 'Erro ao salvar',
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -154,10 +150,8 @@ export const AnnouncementManager: React.FC = () => {
     }
   };
 
-  const formatDateTime = (dateString: string | null) => {
-    if (!dateString) return '';
-    const date = new Date(dateString);
-    return date.toLocaleString('pt-BR', {
+  const formatDateTime = (dateString?: string | null) => {
+    return formatAnnouncementDate(dateString, {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -170,7 +164,7 @@ export const AnnouncementManager: React.FC = () => {
     return type === 'event' ? Calendar : Bell;
   };
 
-  const formatDateTimeForInput = (dateString: string | null) => {
+  const formatDateTimeForInput = (dateString?: string | null) => {
     if (!dateString) return '';
     const date = new Date(dateString);
     const year = date.getFullYear();
@@ -192,8 +186,18 @@ export const AnnouncementManager: React.FC = () => {
         </Button>
       </div>
 
+      <p className="text-sm text-gray-600">
+        Avisos publicados aparecem por data de publicação. Editar um aviso ou alterar a data do evento não muda sua posição.
+      </p>
+      {isLoading && <p role="status" className="text-sm text-gray-600">Carregando avisos…</p>}
+      {loadError && (
+        <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
+          <p>Não foi possível atualizar a lista de avisos.</p>
+          <Button variant="outline" onClick={fetchAnnouncements}>Tentar novamente</Button>
+        </div>
+      )}
       {/* Mensagem de Vazio (sem alterações) */}
-      {announcements.length === 0 && (
+      {!isLoading && !loadError && announcements.length === 0 && (
         <Card className="p-8 text-center">
           <Megaphone className="h-16 w-16 text-gray-400 mx-auto mb-4" />
           <h4 className="text-lg font-semibold text-gray-600 mb-2">
@@ -232,7 +236,7 @@ export const AnnouncementManager: React.FC = () => {
                     </div>
                     <div className="flex-1">
                       {/* ... (Conteúdo da lista) ... */}
-                      <div className="flex items-center gap-2 mb-2">
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
                         <h4 className="text-lg font-semibold text-gray-800">{announcement.title}</h4>
                         <span className={`px-2 py-1 text-xs rounded-full ${
                           announcement.type === 'event'
@@ -248,9 +252,9 @@ export const AnnouncementManager: React.FC = () => {
                         )}
                       </div>
                       <p className="text-gray-600 text-sm mb-2 line-clamp-2">{announcement.content}</p>
-                      <div className="flex items-center gap-4 text-xs text-gray-500">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
                         {announcement.event_date && (
-                          <span>📅 {formatDateTime(announcement.event_date)}</span>
+                          <span>Data do evento: {formatDateTime(announcement.event_date)}</span>
                         )}
                         {announcement.whatsapp_contact && (
                           <span className="flex items-center gap-1 text-green-600">
@@ -261,14 +265,16 @@ export const AnnouncementManager: React.FC = () => {
                             WhatsApp
                           </span>
                         )}
-                        <span>Criado: {new Date(announcement.created_at ?? '').toLocaleDateString('pt-BR')}</span>
+                        {getPublicationDate(announcement)
+                          ? <span>Publicado em: {formatDateTime(getPublicationDate(announcement))}</span>
+                          : announcement.created_at && <span>Criado em: {formatDateTime(announcement.created_at)}</span>}
                       </div>
                     </div>
-                    {/* ... (Botões de Ação) ... */}
                     <div className="flex gap-2">
                       <Button
                         size="sm"
                         variant="outline"
+                        aria-label={`Editar ${announcement.title}`}
                         onClick={() => {
                           setEditingAnnouncement(announcement);
                           setIsCreating(false);
@@ -279,6 +285,7 @@ export const AnnouncementManager: React.FC = () => {
                       <Button
                         size="sm"
                         variant="outline"
+                        aria-label={`Excluir ${announcement.title}`}
                         onClick={() => handleDeleteAnnouncement(announcement)}
                         className="text-red-600 hover:text-red-700"
                       >
@@ -317,6 +324,8 @@ export const AnnouncementManager: React.FC = () => {
                     setIsCreating(false);
                   }}
                   className="w-8 h-8 p-0 rounded-full flex-shrink-0"
+                  aria-label="Fechar editor"
+                  disabled={isSaving}
                 >
                   <X className="h-4 w-4" />
                 </Button>
@@ -349,8 +358,7 @@ export const AnnouncementManager: React.FC = () => {
                   <input
                     type="text"
                     value={editingAnnouncement.title}
-                    // ALTERADO: Usa a nova função que também preenche o slug
-                    onChange={(e) => handleTitleChange(e.target.value)}
+                    onChange={(e) => setEditingAnnouncement(prev => prev ? { ...prev, title: e.target.value } : null)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500"
                     placeholder="Título do evento ou aviso"
                   />
@@ -359,32 +367,31 @@ export const AnnouncementManager: React.FC = () => {
                 {/* NOVO CAMPO: SLUG */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Slug (URL Amigável)
+                    Endereço do aviso (opcional)
                   </label>
                   <input
                     type="text"
                     value={editingAnnouncement.slug || ''}
-                    // O onChange aqui permite que o usuário customiza o slug, aplicando a limpeza
                     onChange={(e) => setEditingAnnouncement(prev => prev ? { 
                         ...prev, 
-                        slug: generateSlug(e.target.value) 
+                        slug: e.target.value
                       } : null)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500"
-                    placeholder="ex: festa-junina-2025"
+                    placeholder={generateAnnouncementSlug(editingAnnouncement.title) || 'ex: festa-junina'}
                   />
                   <p className="text-xs text-gray-500 mt-1">
-                    URL (se implementada): `/avisos/{editingAnnouncement.slug || generateSlug(editingAnnouncement.title)}`
+                    {previewSlug && <code>{getAnnouncementPath({ ...editingAnnouncement, slug: previewSlug })}</code>}
+                    {editingAnnouncement.published_at && ' Alterar um endereço já publicado pode invalidar links antigos.'}
                   </p>
                 </div>
 
                 {/* Campo Data e Hora (sem alterações) */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Data e Hora {editingAnnouncement.type === 'event' ? '*' : '(opcional)'}
+                    Data e hora do evento (opcional)
                   </label>
                   <input
                     type="datetime-local"
-                    // @ts-expect-error - Type mismatch between database and form
                     value={formatDateTimeForInput(editingAnnouncement.event_date)}
                     onChange={(e) => setEditingAnnouncement(prev => prev ? {
                       ...prev,
@@ -392,6 +399,7 @@ export const AnnouncementManager: React.FC = () => {
                     } : null)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500"
                   />
+                  <p className="mt-1 text-xs text-gray-600">Use o horário do seu dispositivo. No site, o horário é exibido em São Paulo. Esta data não altera a ordem dos avisos.</p>
                 </div>
 
                 {/* Campo Conteúdo (sem alterações) */}
@@ -491,19 +499,23 @@ export const AnnouncementManager: React.FC = () => {
                       className="w-4 h-4 rounded border-gray-300 text-red-600 focus:ring-red-500 focus:ring-2"
                     />
                     <span className="text-sm font-medium text-gray-700">
-                      {editingAnnouncement.is_published ? '✅ Publicado' : '📝 Rascunho'}
+                      Exibir no site
                     </span>
                   </label>
                 </div>
+                <p className="text-xs text-gray-600">
+                  A data de publicação é registrada no primeiro salvamento com esta opção marcada.
+                </p>
 
                 {/* Botões Salvar/Cancelar (sem alterações) */}
                 <div className="flex gap-2 pt-4 border-t">
-                  <Button onClick={handleSaveAnnouncement} className="flex-1">
+                  <Button onClick={handleSaveAnnouncement} disabled={isSaving} className="flex-1">
                     <Save className="h-4 w-4" />
-                    Salvar
+                    {isSaving ? 'Salvando…' : 'Salvar'}
                   </Button>
                   <Button
                     variant="outline"
+                    disabled={isSaving}
                     onClick={() => {
                       setEditingAnnouncement(null);
                       setIsCreating(false);

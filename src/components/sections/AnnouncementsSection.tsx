@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Calendar, ChevronRight, Bell, ArrowRight } from 'lucide-react';
 import { supabase, ParishAnnouncement } from '../../lib/supabase';
+import { formatAnnouncementDate, getAnnouncementPath, getPublicationDate, normalizeAnnouncement, orderAnnouncements } from '../../lib/announcements';
 
 export const AnnouncementsSection: React.FC = () => {
   const [announcements, setAnnouncements] = useState<ParishAnnouncement[]>([]);
@@ -13,20 +14,15 @@ export const AnnouncementsSection: React.FC = () => {
 
   const fetchAnnouncements = async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await orderAnnouncements(supabase
         .from('parish_announcements')
         .select('*')
-        .eq('is_published', true)
-        .order('event_date', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
+        .eq('is_published', true))
         .limit(3);
 
       if (error) throw error;
       if (data) {
-        setAnnouncements(data.map(item => ({
-          ...item,
-          type: item.type === 'event' ? 'event' : 'announcement'
-        })));
+        setAnnouncements(data.map(normalizeAnnouncement));
       }
     } catch (error) {
       console.error('Error fetching announcements:', error);
@@ -35,27 +31,10 @@ export const AnnouncementsSection: React.FC = () => {
     }
   };
 
-  const navigateToAnnouncement = (announcement: ParishAnnouncement) => {
-    const slug = announcement.slug || announcement.id;
-    window.history.pushState(null, '', `/aviso/${slug}`);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const navigateToAll = () => {
     window.history.pushState(null, '', '/avisos');
     window.dispatchEvent(new PopStateEvent('popstate'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return '';
-    try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-    } catch {
-      return '';
-    }
   };
 
   if (loading) {
@@ -99,19 +78,16 @@ export const AnnouncementsSection: React.FC = () => {
           {announcements.map((announcement, index) => {
             const hasImage = !!announcement.flyer_url;
             const categoryLabel = announcement.type === 'event' ? 'Evento' : 'Aviso';
+            const published = getPublicationDate(announcement);
+            const eventDate = formatAnnouncementDate(announcement.event_date, { day: 'numeric', month: 'short' });
             return (
-              <motion.article
+              <motion.a
                 key={announcement.id}
+                href={getAnnouncementPath(announcement)}
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.4, delay: index * 0.05 }}
-                onClick={() => navigateToAnnouncement(announcement)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') navigateToAnnouncement(announcement);
-                }}
-                role="link"
-                tabIndex={0}
                 className="institutional-card group overflow-hidden flex flex-col justify-between cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8f6d25]"
               >
                 <div>
@@ -130,29 +106,26 @@ export const AnnouncementsSection: React.FC = () => {
                         {categoryLabel}
                       </span>
 
-                      {announcement.event_date && (
-                        <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-white/90 backdrop-blur-md text-[#240404] text-[11px] font-bold flex items-center gap-1 shadow">
-                          <Calendar className="h-3 w-3 text-[#c5a059]" />
-                          {formatDate(announcement.event_date)}
-                        </span>
-                      )}
                     </div>
                   ) : (
                     <div className="p-4 bg-[#240404] text-white flex items-center justify-between">
                       <span className="px-2.5 py-0.5 rounded-md bg-white/10 text-[#e8c872] text-xs font-semibold uppercase">
                         {categoryLabel}
                       </span>
-                      {announcement.event_date && (
-                        <span className="text-xs text-stone-300 flex items-center gap-1">
-                          <Calendar className="h-3 w-3 text-[#e8c872]" />
-                          {formatDate(announcement.event_date)}
-                        </span>
-                      )}
                     </div>
                   )}
 
                   {/* Body Content */}
                   <div className="p-5">
+                    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600">
+                      {published && <time dateTime={published}>Publicado em {formatAnnouncementDate(published)}</time>}
+                      {eventDate && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3 w-3" aria-hidden="true" />
+                          Data do evento: {eventDate}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-serif font-bold text-lg sm:text-xl text-[#240404] group-hover:text-[#931515] transition-colors line-clamp-2 leading-snug mb-2">
                       {announcement.title}
                     </h3>
@@ -169,7 +142,7 @@ export const AnnouncementsSection: React.FC = () => {
                     <ArrowRight className="h-3.5 w-3.5" />
                   </div>
                 </div>
-              </motion.article>
+              </motion.a>
             );
           })}
         </div>

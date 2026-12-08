@@ -387,6 +387,7 @@ export type Database = {
           flyer_url: string | null
           id: string
           is_published: boolean | null
+          published_at: string | null
           slug: string | null
           title: string
           type: string
@@ -400,6 +401,7 @@ export type Database = {
           flyer_url?: string | null
           id?: string
           is_published?: boolean | null
+          published_at?: string | null
           slug?: string | null
           title?: string
           type?: string
@@ -413,6 +415,7 @@ export type Database = {
           flyer_url?: string | null
           id?: string
           is_published?: boolean | null
+          published_at?: string | null
           slug?: string | null
           title?: string
           type?: string

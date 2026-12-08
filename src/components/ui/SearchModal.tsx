@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, Folder, User, FileText, Megaphone, Calendar, Loader } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { getAnnouncementPath, orderAnnouncements } from '../../lib/announcements';
 import { z } from 'zod';
 
 interface SearchModalProps {
@@ -140,11 +141,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
       }
 
       // Buscar em avisos
-      const { data: announcements } = await supabase
+      const { data: announcements } = await orderAnnouncements(supabase
         .from('parish_announcements')
         .select('id, title, content, slug, flyer_url')
         .eq('is_published', true)
-        .or(`title.ilike.%${safeQuery}%,content.ilike.%${safeQuery}%`)
+        .or(`title.ilike.%${safeQuery}%,content.ilike.%${safeQuery}%`))
         .limit(5);
 
       if (announcements) {
@@ -155,7 +156,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
             title: announcement.title,
             description: announcement.content.substring(0, 100).replace(/<[^>]*>/g, '') + '...',
             slug: announcement.slug || undefined,
-            url: announcement.slug ? `#avisos/${announcement.slug}` : '#avisos',
+            url: getAnnouncementPath(announcement),
             image: announcement.flyer_url || undefined
           });
         });

@@ -201,6 +201,7 @@ export interface ParishAnnouncement {
   flyer_url?: string | null;
   whatsapp_contact?: string | null;
   is_published?: boolean | null;
+  published_at?: string | null;
   slug?: string | null;
   created_at?: string | null;
   updated_at?: string | null;

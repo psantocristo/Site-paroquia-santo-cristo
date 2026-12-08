@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'; // Importação de Anim
 import { ArrowLeft, Calendar, Share2, MessageCircle, Loader, X, ZoomIn } from 'lucide-react'; // Importação de X e ZoomIn adicionada
 import { Button } from '../components/ui/Button';
 import { supabase, ParishAnnouncement } from '../lib/supabase';
+import { formatAnnouncementDate, getAnnouncementPath, getPublicationDate, normalizeAnnouncement } from '../lib/announcements';
 import toast from 'react-hot-toast';
 import { SEO } from '../components/ui/SEO';
 
@@ -18,48 +19,44 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const fetchAnnouncement = async () => {
       try {
         setLoading(true);
-        const { data, error } = await supabase
-          .from('parish_announcements')
-          .select('*')
-          .eq('slug', slug)
-          .eq('is_published', true)
-          .maybeSingle();
-
-        if (error) throw error;
-
-        if (!data) {
-          toast.error('Aviso não encontrado');
-          onBack();
-          return;
+        const query = () => supabase.from('parish_announcements').select('*').eq('is_published', true);
+        let { data, error } = await query().eq('slug', slug).maybeSingle();
+        if (!data && !error && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(slug)) {
+          ({ data, error } = await query().eq('id', slug).maybeSingle());
         }
-        // @ts-expect-error - Type mismatch with database types
-        setAnnouncement(data);
+        if (!active) return;
+        if (error) throw error;
+        setAnnouncement(data ? normalizeAnnouncement(data) : null);
       } catch (error) {
+        if (!active) return;
         console.error('Error fetching announcement:', error);
         toast.error('Erro ao carregar aviso');
-        onBack();
+        setAnnouncement(null);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchAnnouncement();
-  }, [slug, onBack]);
+    return () => { active = false; };
+  }, [slug]);
 
   const shareAnnouncement = () => {
     if (!announcement) return;
 
-    const url = `${window.location.origin}/aviso/${announcement.slug}`;
+    const url = window.location.origin + getAnnouncementPath(announcement);
     const text = `${announcement.title}`;
 
     if (navigator.share) {
-      navigator.share({ title: announcement.title, text, url });
+      navigator.share({ title: announcement.title, text, url }).catch(() => {});
     } else {
-      navigator.clipboard.writeText(url);
-      toast.success('Link copiado!');
+      navigator.clipboard.writeText(url)
+        .then(() => toast.success('Link copiado!'))
+        .catch(() => toast.error('Não foi possível copiar o link.'));
     }
   };
 
@@ -80,8 +77,15 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
   }
 
   if (!announcement) {
-    return null;
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 px-4 pb-12 pt-24">
+        <h1 className="text-2xl font-bold">Aviso indisponível</h1>
+        <Button variant="outline" onClick={onBack}>Ver todos os avisos</Button>
+      </div>
+    );
   }
+
+  const published = getPublicationDate(announcement);
 
   return (
     <div className="min-h-screen bg-gray-50 pt-20 sm:pt-24 pb-12 px-3 sm:px-4">
@@ -89,7 +93,7 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
         title={`${announcement.title} | Avisos Paroquiais`}
         description={announcement.content.substring(0, 160)}
         image={announcement.flyer_url || 'https://paroquiasantocristo.com.br/capa.webp'}
-        url={`https://paroquiasantocristo.com.br/aviso/${slug}`}
+        url={`https://paroquiasantocristo.com.br${getAnnouncementPath(announcement)}`}
         type="article"
       />
       <div className="max-w-4xl mx-auto">
@@ -99,7 +103,7 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
           className="mb-4 sm:mb-6"
         >
           <ArrowLeft className="h-4 w-4" />
-          Voltar
+          Todos os avisos
         </Button>
 
         <motion.article
@@ -136,7 +140,7 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
                 <div className="flex items-center gap-1.5 text-gray-600 text-xs sm:text-sm">
                   <Calendar className="h-4 w-4" />
                   <span>
-                    {new Date(announcement.event_date).toLocaleDateString('pt-BR', {
+                    Data do evento: {formatAnnouncementDate(announcement.event_date, {
                       day: '2-digit',
                       month: 'long',
                       year: 'numeric',
@@ -182,14 +186,11 @@ export const AnnouncementViewPage: React.FC<AnnouncementViewPageProps> = ({ slug
               )}
             </div>
 
-            <div className="mt-6 pt-6 border-t text-sm text-gray-500">
-              {/* @ts-expect-error - created_at is not null here */}
-              Publicado em {new Date(announcement.created_at).toLocaleDateString('pt-BR', {
-                day: '2-digit',
-                month: 'long',
-                year: 'numeric'
-              })}
-            </div>
+            {published && (
+              <div className="mt-6 pt-6 border-t text-sm text-gray-600">
+                Publicado em <time dateTime={published}>{formatAnnouncementDate(published)}</time>
+              </div>
+            )}
           </div>
         </motion.article>
       </div>

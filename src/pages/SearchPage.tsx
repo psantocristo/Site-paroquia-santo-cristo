@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Search, ArrowLeft, Folder, User, FileText, Megaphone, Calendar, Loader, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { getAnnouncementPath, orderAnnouncements } from '../lib/announcements';
 import { z } from 'zod';
 import { SEO } from '../components/ui/SEO';
 
@@ -124,11 +125,11 @@ export const SearchPage: React.FC<SearchPageProps> = ({ onBack }) => {
         });
       }
 
-      const { data: announcements } = await supabase
+      const { data: announcements } = await orderAnnouncements(supabase
         .from('parish_announcements')
         .select('id, title, content, slug, flyer_url')
         .eq('is_published', true)
-        .or(`title.ilike.%${safeQuery}%,content.ilike.%${safeQuery}%`)
+        .or(`title.ilike.%${safeQuery}%,content.ilike.%${safeQuery}%`))
         .limit(5);
 
       if (announcements) {
@@ -139,7 +140,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({ onBack }) => {
             title: announcement.title,
             description: announcement.content.substring(0, 100).replace(/<[^>]*>/g, '') + '...',
             slug: announcement.slug || undefined,
-            url: announcement.slug ? `#avisos/${announcement.slug}` : '#avisos',
+            url: getAnnouncementPath(announcement),
             image: announcement.flyer_url || undefined
           });
         });
